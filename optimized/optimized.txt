@@ -1,0 +1,264 @@
+# LAPORAN ANALISIS PERFORMA DAN RENCANA OPTIMASI SISTEM RATHUSH
+
+### Hasil Audit Lighthouse
+
+Pengujian awal Lighthouse dilakukan melalui Cloudflare Tunnel.
+
+Skor kategori awal:
+
+| Kategori | Skor |
+|---|---:|
+| Performance | 82 |
+| Accessibility | 84 |
+| Best Practices | 96 |
+| SEO | 58 |
+| Agentic Browsing | 50 |
+
+#### A. Masalah pemuatan halaman
+
+Masalah utama ditemukan pada pemuatan tiga JavaScript berukuran relatif besar di dalam bagian `<head>`:
+
+| JavaScript | Ukuran transfer | Waktu selesai |
+|---|---:|---:|
+| mqtt.min.js | 104,9 KiB | 11,75 detik |
+| tailwind-browser.js | 72,8 KiB | 11,20 detik |
+| chart.umd.min.js | 71,3 KiB | 9,06 detik |
+
+Ketiga skrip tersebut menyebabkan proses rendering awal tertunda.
+
+LCP elementRenderDelay mencapai sekitar 11.417 ms. Akibatnya, browser membutuhkan waktu relatif lama sebelum menampilkan konten utama halaman.
+
+Masalah lain yang ditemukan adalah:
+
+- Speed Index sekitar 7,6 detik dengan observed value 11,95 detik.
+- Estimasi JavaScript yang tidak digunakan mencapai 117 KiB.
+- Tailwind browser runtime melakukan beberapa kali proses kompilasi CSS.
+- Chart.js dimuat meskipun tab Telemetri belum dibuka.
+
+#### B. Browser console errors
+
+Ditemukan dua sumber utama HTTP 404:
+
+1. `/video_feed`: elemen gambar kamera mencoba mengakses endpoint yang tidak tersedia pada Edge Server.
+2. `/favicon.ico`: aplikasi belum menyediakan favicon.
+
+#### C. Accessibility dan Agentic Browsing
+
+Masalah aksesibilitas yang ditemukan meliputi:
+
+- Kontras tombol hijau terhadap teks putih belum memenuhi standar WCAG AA.
+- Teks placeholder tabel memiliki rasio kontras sekitar 4,02:1.
+- Elemen `select-distance-unit` belum memiliki accessible name.
+
+#### D. SEO dan security headers
+
+Permasalahan lainnya:
+
+- Belum tersedia meta description.
+- Header keamanan dasar belum diterapkan.
+- Audit crawlability menunjukkan masalah pada header bawaan domain trycloudflare.com, bukan semata-mata berasal dari aplikasi.
+
+### 2.2 Hasil Pengujian Beban k6 Sebelum Optimasi
+
+Pengujian awal dilakukan melalui dua jalur, yaitu koneksi lokal dan Cloudflare Tunnel.
+
+| Metrik | Cloudflare Tunnel |
+|---|---:|
+| HTTP requests | 275 |
+| HTTP request rate | 2,21/s |
+| GET /health avg | 986,34 ms |
+| GET /health p95 | 2.436,63 ms |
+| GET / avg | 5.612,18 ms |
+| GET / p95 | 10.410,27 ms |
+| POST /upload avg | 3.406,38 ms |
+| POST /upload p95 | 6.193,35 ms |
+| YOLO inference avg | 217,34 ms |
+| YOLO inference p95 | 314,95 ms |
+| Edge total avg | 1.259,67 ms |
+| Edge total p95 | 2.815,75 ms |
+
+
+#### Anomali duplikasi unduhan gambar
+
+Temuan penting lainnya adalah satu hasil upload dapat menyebabkan browser mengunduh gambar yang sama sebanyak dua hingga tiga kali.
+
+Penyebabnya:
+
+1. Edge Server memublikasikan URL gambar melalui dua topik MQTT, yaitu `TOPIC_CAMERA_STATUS` dan `TOPIC_INFERENCE`.
+2. Dua handler pada `app.js` sama-sama memperbarui `cameraStream.src`.
+3. Kedua handler menggunakan cache-busting `?t=Date.now()`.
+4. Pemanggilan `addPhoto()` juga memuat gambar untuk galeri.
+
+Akibatnya, satu gambar dapat diunduh berulang kali melalui Cloudflare Tunnel. Hal ini menambah penggunaan bandwidth dan memperbesar beban komunikasi.
+
+### Analisis Akar Permasalahan Backend
+
+Beberapa akar permasalahan yang ditemukan:
+
+1. Flask masih menggunakan development server Werkzeug.
+2. Penerimaan payload dan proses penyimpanan gambar dilakukan secara sinkron.
+3. YOLO membaca ulang gambar dari disk setelah proses upload.
+4. Belum terdapat pengendalian konkurensi inferensi melalui lock.
+5. Endpoint `/health` menjalankan pengambilan statistik sistem pada setiap request.
+6. Belum terdapat kompresi gzip dan pengaturan cache yang optimal.
+7. Duplikasi unduhan gambar meningkatkan beban komunikasi melalui Tunnel.
+
+---
+
+## IMPLEMENTASI OPTIMASI SISTEM
+
+Optimasi dilakukan dalam satu rangkaian perubahan yang mencakup backend, frontend HTML, JavaScript, stylesheet, dan pengelolaan komunikasi.
+
+### 1 Optimasi Backend Edge Server
+
+#### A. Penggunaan production WSGI server
+
+Server dikembangkan menggunakan Waitress dengan konfigurasi delapan thread.
+
+Waitress digunakan untuk menangani request HTTP secara lebih terstruktur dibandingkan development server bawaan Flask.
+
+Fallback ke Flask threaded mode tetap disediakan apabila Waitress belum terpasang.
+
+Tujuan optimasi:
+
+- Meningkatkan kemampuan penanganan request konkuren.
+- Mengurangi keterbatasan penggunaan development server.
+- Menyediakan konfigurasi server yang lebih sesuai untuk pengujian beban.
+
+#### B. In-memory YOLO inference dan asynchronous disk save
+
+Sebelumnya, gambar yang diterima disimpan ke disk kemudian dibaca kembali untuk inferensi.
+
+Optimasi mengubah proses tersebut menjadi:
+
+1. Menerima payload gambar.
+2. Melakukan decoding gambar langsung di memori menggunakan PIL dan BytesIO.
+3. Mengirim objek gambar ke model YOLO.
+4. Menjalankan penyimpanan file JPEG melalui background thread menggunakan ThreadPoolExecutor.
+
+Dengan pendekatan ini, proses inferensi tidak perlu menunggu penulisan file selesai.
+
+#### C. Thread-safe YOLO inference
+
+Ditambahkan `threading.Lock()` untuk mengendalikan akses terhadap model YOLO.
+
+Lock digunakan agar proses inferensi tidak dijalankan secara bersamaan oleh beberapa request yang berpotensi menimbulkan kontensi sumber daya atau perilaku model yang tidak konsisten.
+
+#### D. Pemisahan metrik pemrosesan
+
+Metrik pemrosesan dipisahkan agar sumber keterlambatan dapat dianalisis secara lebih spesifik:
+
+- `receive_ms`: waktu penerimaan payload.
+- `infer_ms`: waktu inferensi YOLO.
+- `total_edge_ms`: total waktu pemrosesan pada Edge Server.
+
+Pemisahan ini membantu membedakan keterlambatan komunikasi dari keterlambatan komputasi.
+
+#### E. Caching endpoint health
+
+Statistik CPU dan memori menggunakan psutil disimpan dalam cache selama dua detik.
+
+Dengan demikian, endpoint `/health` tidak perlu mengambil statistik sistem secara langsung pada setiap request.
+
+Tujuannya adalah mengurangi overhead pemanggilan statistik sistem ketika jumlah request meningkat.
+
+#### F. Gzip compression dan Cache-Control
+
+Diterapkan kompresi gzip untuk respons teks, HTML, JavaScript, CSS, dan JSON dengan ukuran lebih dari 500 byte.
+
+Pengaturan cache:
+
+| Resource | Cache-Control |
+|---|---|
+| Gambar `/images/<filename>` | public, max-age=31536000, immutable |
+| Aset JS/CSS | public, max-age=86400 |
+| index.html | no-cache |
+
+Pengaturan tersebut mengurangi kebutuhan pengiriman ulang resource yang tidak berubah.
+
+#### G. Security headers dan pengurangan HTTP 404
+
+Ditambahkan endpoint `/favicon.ico` dan `/robots.txt`.
+
+Header keamanan dasar juga diterapkan:
+
+- X-Content-Type-Options.
+- X-Frame-Options.
+- Cross-Origin-Opener-Policy (COOP).
+
+#### H. Retensi file gambar
+
+Folder gambar dibatasi hingga 200 file terbaru secara default.
+
+File lama dihapus secara otomatis untuk menghindari penggunaan ruang penyimpanan yang terus bertambah.
+
+### 2 Optimasi Frontend HTML
+
+#### A. Mengurangi render-blocking JavaScript
+
+Atribut `defer` diterapkan pada:
+
+- tailwind-browser.js.
+- mqtt.min.js.
+- app.js.
+
+Chart.js dihapus dari bagian `<head>` dan hanya dimuat ketika tab Telemetri dibuka.
+
+Critical inline CSS ditambahkan untuk menetapkan warna dasar halaman dan teks sebelum proses pemuatan stylesheet selesai.
+
+Tujuannya adalah mempercepat first paint dan mengurangi keterlambatan rendering konten utama.
+
+#### B. Menghilangkan request gambar yang tidak diperlukan
+
+Atribut `src="/video_feed"` dihapus dari elemen kamera karena endpoint tersebut tidak tersedia.
+
+Elemen gambar disembunyikan sampai snapshot pertama diterima melalui MQTT.
+
+#### C. Perbaikan aksesibilitas dan SEO
+
+Perubahan yang dilakukan:
+
+- Menambahkan meta description.
+- Meningkatkan kontras tombol hijau menjadi `bg-emerald-700`.
+- Menggunakan `text-slate-400` untuk teks placeholder.
+- Menambahkan `aria-label` pada elemen select dan tombol ikon.
+
+### 3 Optimasi Frontend JavaScript
+
+#### A. Deduplikasi unduhan gambar
+
+Ditambahkan mekanisme `lastDisplayedCaptureId` untuk memastikan gambar dengan capture ID yang sama tidak ditampilkan dan dimuat ulang secara berulang.
+
+Cache-busting `?t=Date.now()` dihapus karena setiap capture ID sudah bersifat unik.
+
+Perubahan ini ditujukan untuk mengurangi duplikasi unduhan gambar yang sebelumnya ditemukan pada log Edge Server.
+
+#### B. Lazy-load Chart.js
+
+Chart.js hanya dimuat ketika tab Telemetri dibuka.
+
+Data grafik dibatasi hingga 40 data terakhir di memori.
+
+Pembaruan grafik menggunakan `chart.update('none')` dan hanya dilakukan ketika tab Telemetri aktif.
+
+#### C. Optimasi memori dan DOM
+
+Perubahan tambahan:
+
+- Menggunakan singleton AudioContext.
+- Membatasi Event Log hingga 100 baris.
+- Membatasi galeri foto hingga 50 item.
+- Menambahkan pencarian log.
+- Menambahkan zoom dan pan pada modal gambar.
+- Menambahkan fitur download foto.
+- Membersihkan photoCaptureIds ketika galeri dihapus.
+
+### 4 Optimasi Stylesheet
+
+Perubahan stylesheet meliputi:
+
+- Menambahkan fallback warna dasar halaman.
+- Mengoptimalkan properti animasi `.pir-glow`.
+- Mengurangi potensi perubahan layout ketika elemen halaman dimuat.
+
+---

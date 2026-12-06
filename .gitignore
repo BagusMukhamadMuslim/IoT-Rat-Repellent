@@ -27,9 +27,6 @@ edge/certs/*
 !edge/certs/.gitkeep
 
 # Local test and benchmark artifacts
-optimized/
-script-test/
-data-pengujian*/
 artifact/
 artifacts/
 

@@ -1,0 +1,212 @@
+{
+    "metrics": {
+        "http_req_blocked": {
+            "p(95)": 175.4781177000014,
+            "avg": 55.6952900509092,
+            "min": 0.00025,
+            "med": 0.000662,
+            "max": 4137.972842,
+            "p(90)": 0.0010033999999999998
+        },
+        "http_req_duration": {
+            "min": 115.342989,
+            "med": 2268.93947,
+            "max": 13084.388451,
+            "p(90)": 7924.6222826,
+            "p(95)": 8877.079020300003,
+            "avg": 3311.3353788072736
+        },
+        "data_sent": {
+            "count": 4203672,
+            "rate": 33739.11397079519
+        },
+        "rathush_health_ms": {
+            "med": 807.237552,
+            "max": 3598.717667,
+            "p(90)": 2088.4860959000007,
+            "p(95)": 2436.630533249998,
+            "avg": 986.3426679918033,
+            "min": 115.342989,
+            "thresholds": {
+                "p(95)<1500": true
+            }
+        },
+        "http_req_waiting": {
+            "p(90)": 7888.3827178,
+            "p(95)": 8868.885982500002,
+            "avg": 3201.8194680872734,
+            "min": 115.120409,
+            "med": 2216.931653,
+            "max": 13055.616991
+        },
+        "data_received": {
+            "count": 2100429,
+            "rate": 16858.264255289985
+        },
+        "rathush_edge_total_ms": {
+            "p(95)": 2815.75,
+            "avg": 1259.6677419354837,
+            "min": 276.3,
+            "med": 1120.7,
+            "max": 3147.1,
+            "p(90)": 2318.9
+        },
+        "iterations": {
+            "rate": 1.2279941055181431,
+            "count": 153
+        },
+        "http_req_tls_handshaking": {
+            "avg": 17.727351305454548,
+            "min": 0,
+            "med": 0,
+            "max": 1001.432895,
+            "p(90)": 0,
+            "p(95)": 65.11316450000027
+        },
+        "rathush_web_ms": {
+            "p(90)": 9034.9589746,
+            "p(95)": 10410.273700849997,
+            "avg": 5612.177767336066,
+            "min": 560.408109,
+            "med": 5852.550619,
+            "max": 13084.388451
+        },
+        "http_req_connecting": {
+            "avg": 37.94866971999999,
+            "min": 0,
+            "med": 0,
+            "max": 3135.776316,
+            "p(90)": 0,
+            "p(95)": 62.56013600000022
+        },
+        "rathush_edge_infer_ms": {
+            "avg": 217.3387096774194,
+            "min": 175.4,
+            "med": 204.7,
+            "max": 403,
+            "p(90)": 248.4,
+            "p(95)": 314.95
+        },
+        "rathush_upload_fail_rate": {
+            "fails": 31,
+            "passes": 0,
+            "thresholds": {
+                "rate<0.05": false
+            },
+            "value": 0
+        },
+        "http_req_sending": {
+            "med": 0.113379,
+            "max": 2481.878744,
+            "p(90)": 165.50561139999982,
+            "p(95)": 602.7482417,
+            "avg": 84.46287481454547,
+            "min": 0.034203
+        },
+        "checks": {
+            "passes": 519,
+            "fails": 0,
+            "value": 1
+        },
+        "vus": {
+            "value": 3,
+            "min": 1,
+            "max": 17
+        },
+        "iteration_duration": {
+            "max": 16354.485431,
+            "p(90)": 11319.766621800001,
+            "p(95)": 12205.810246199999,
+            "avg": 6951.923850810456,
+            "min": 1130.0207,
+            "med": 6982.449415
+        },
+        "vus_max": {
+            "max": 17,
+            "value": 17,
+            "min": 17
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 275,
+            "thresholds": {
+                "rate<0.05": false
+            },
+            "value": 0
+        },
+        "rathush_upload_http_ms": {
+            "avg": 3406.3785826451613,
+            "min": 629.11772,
+            "med": 3229.524493,
+            "max": 6544.269108,
+            "p(90)": 5790.156969,
+            "p(95)": 6193.352247,
+            "thresholds": {
+                "p(95)<12000": false
+            }
+        },
+        "http_reqs": {
+            "count": 275,
+            "rate": 2.207178947826728
+        },
+        "http_req_receiving": {
+            "med": 0.158461,
+            "max": 2895.470735,
+            "p(90)": 40.279325,
+            "p(95)": 85.60511940000008,
+            "avg": 25.05303590545455,
+            "min": 0.051602
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 7924.6222826,
+            "p(95)": 8877.079020300003,
+            "avg": 3311.3353788072736,
+            "min": 115.342989,
+            "med": 2268.93947,
+            "max": 13084.388451
+        }
+    },
+    "root_group": {
+        "groups": {},
+        "checks": {
+            "GET /health -> 200": {
+                "name": "GET /health -> 200",
+                "path": "::GET /health -> 200",
+                "id": "05b3af7ee4f24bc027f867212555d53b",
+                "passes": 122,
+                "fails": 0
+            },
+            "GET /health -> status ok": {
+                "id": "84fce7fb80ab67a280fe37334e205b59",
+                "passes": 122,
+                "fails": 0,
+                "name": "GET /health -> status ok",
+                "path": "::GET /health -> status ok"
+            },
+            "GET / -> 200": {
+                "name": "GET / -> 200",
+                "path": "::GET / -> 200",
+                "id": "6505907517d0aa1c5989efea7fcea900",
+                "passes": 122,
+                "fails": 0
+            },
+            "GET / -> title RatHush": {
+                "name": "GET / -> title RatHush",
+                "path": "::GET / -> title RatHush",
+                "id": "ef8968e8ee8a02d6afcb730422a6b3e0",
+                "passes": 122,
+                "fails": 0
+            },
+            "POST /upload -> 200 & payload valid": {
+                "name": "POST /upload -> 200 & payload valid",
+                "path": "::POST /upload -> 200 & payload valid",
+                "id": "d00fd8b8503cd0b275a498666195b159",
+                "passes": 31,
+                "fails": 0
+            }
+        },
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e"
+    }
+}
