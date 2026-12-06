@@ -63,7 +63,6 @@ const statActiveMode = document.getElementById('stat-active-mode');
 const btnSoundToggle = document.getElementById('btn-sound-toggle');
 const soundIcon = document.getElementById('sound-icon');
 const soundStatusText = document.getElementById('sound-status-text');
-let isAudioEnabled = true;
 
 const searchHistory = document.getElementById('search-history');
 const photoGallery = document.getElementById('photo-gallery');
@@ -91,40 +90,67 @@ const devkitDot = document.getElementById('devkit-dot');
 const camDot = document.getElementById('cam-dot');
 
 // ==================== STATE ====================
+let isAudioEnabled = true;
+let audioCtx = null;
+
 let isAutoMode = true;
 let irLedMode = 'AUTO';
 let totalPhotos = 0;
 const photoCaptureIds = new Set();
+let lastDisplayedCaptureId = null;
 let todayDetections = 0;
-let startTime = Date.now();
+const startTime = Date.now();
+
 let currentScale = 1;
 let currentImgUrl = '';
 let isDragging = false;
-let startX = 0, startY = 0;
-let translateX = 0, translateY = 0;
+let startX = 0;
+let startY = 0;
+let translateX = 0;
+let translateY = 0;
 
 let currentDistanceUnit = 'cm';
 
 const DEVICE_TIMEOUT_MS = 15000;
+const MAX_CHART_POINTS = 40;
+const MAX_LOG_ROWS = 100;
+const MAX_GALLERY_ITEMS = 50;
+
 let lastTelemetry = 0;
 let lastCameraStatus = 0;
 
-// ==================== AUDIO ====================
+// Buffer telemetri agar Chart.js bisa di-lazy-load saat tab Telemetri dibuka
+const telemetryBuffer = {
+  labels: [],
+  distances: [],
+  lux: []
+};
+let chart = null;
+let chartScriptPromise = null;
+
+// ==================== AUDIO (SINGLETON CONTEXT) ====================
 function playAlertSound() {
   if (!isAudioEnabled) return;
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    if (!audioCtx) {
+      const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtxClass) return;
+      audioCtx = new AudioCtxClass();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.3);
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(440, audioCtx.currentTime + 0.3);
+    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(audioCtx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + 0.3);
+    osc.stop(audioCtx.currentTime + 0.3);
   } catch (e) {
     console.log('Audio:', e);
   }
@@ -179,68 +205,94 @@ setInterval(() => {
     : 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
 }, 5000);
 
-// ==================== CHART ====================
-const ctx = document.getElementById('telemetryChart').getContext('2d');
-const chart = new Chart(ctx, {
-  type: 'line',
-  data: {
-    labels: [],
-    datasets: [
-      {
-        label: 'Jarak (cm)',
-        data: [],
-        yAxisID: 'yDistance',
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16,185,129,0.12)',
-        borderWidth: 2.5,
-        pointRadius: 3.5,
-        tension: 0.35,
-        fill: true
-      },
-      {
-        label: 'Cahaya (lux)',
-        data: [],
-        yAxisID: 'yLux',
-        borderColor: '#f59e0b',
-        backgroundColor: 'rgba(245,158,11,0.12)',
-        borderWidth: 2.5,
-        pointRadius: 3.5,
-        tension: 0.35,
-        fill: true
-      }
-    ]
-  },
-  options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      x: { ticks: { color: '#94a3b8', maxTicksLimit: 10 }, grid: { color: '#1e293b' } },
-      yDistance: { type: 'linear', position: 'left', ticks: { color: '#10b981' }, grid: { color: '#1e293b' } },
-      yLux: { type: 'linear', position: 'right', ticks: { color: '#f59e0b' }, grid: { drawOnChartArea: false } }
-    },
-    plugins: { legend: { labels: { color: '#cbd5e1' } } }
+// ==================== LAZY-LOAD CHART.JS ====================
+function loadChartLibrary() {
+  if (typeof window.Chart !== 'undefined') return Promise.resolve();
+  if (!chartScriptPromise) {
+    chartScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'chart.umd.min.js';
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
   }
-});
+  return chartScriptPromise;
+}
+
+async function ensureChartInitialized() {
+  if (chart) {
+    chart.resize();
+    chart.update('none');
+    return;
+  }
+  try {
+    await loadChartLibrary();
+    const ctx = document.getElementById('telemetryChart').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: telemetryBuffer.labels,
+        datasets: [
+          {
+            label: 'Jarak (cm)',
+            data: telemetryBuffer.distances,
+            yAxisID: 'yDistance',
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.12)',
+            borderWidth: 2.5,
+            pointRadius: 3.5,
+            tension: 0.35,
+            fill: true
+          },
+          {
+            label: 'Cahaya (lux)',
+            data: telemetryBuffer.lux,
+            yAxisID: 'yLux',
+            borderColor: '#f59e0b',
+            backgroundColor: 'rgba(245,158,11,0.12)',
+            borderWidth: 2.5,
+            pointRadius: 3.5,
+            tension: 0.35,
+            fill: true
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { ticks: { color: '#94a3b8', maxTicksLimit: 10 }, grid: { color: '#1e293b' } },
+          yDistance: { type: 'linear', position: 'left', ticks: { color: '#10b981' }, grid: { color: '#1e293b' } },
+          yLux: { type: 'linear', position: 'right', ticks: { color: '#f59e0b' }, grid: { drawOnChartArea: false } }
+        },
+        plugins: { legend: { labels: { color: '#cbd5e1' } } }
+      }
+    });
+  } catch (err) {
+    console.error('Gagal memuat Chart.js:', err);
+  }
+}
 
 btnClearChart.addEventListener('click', () => {
-  chart.data.labels = [];
-  chart.data.datasets[0].data = [];
-  chart.data.datasets[1].data = [];
-  chart.update();
+  telemetryBuffer.labels.length = 0;
+  telemetryBuffer.distances.length = 0;
+  telemetryBuffer.lux.length = 0;
+  if (chart) chart.update();
 });
 
 // ==================== TABS ====================
 function setActiveTab(btn, page) {
   [pageDashboard, pageGallery, pageAnalytics].forEach(p => p.classList.add('hidden'));
   [tabDashboardBtn, tabGalleryBtn, tabAnalyticsBtn].forEach(b => {
-    b.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+    b.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
   });
   page.classList.remove('hidden');
-  btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition shadow-md';
+  btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 text-white transition shadow-md';
 
   if (page === pageAnalytics) {
-    chart.resize();
-    chart.update();
+    ensureChartInitialized();
   }
 }
 tabDashboardBtn.addEventListener('click', () => setActiveTab(tabDashboardBtn, pageDashboard));
@@ -293,27 +345,51 @@ function isOnlyRatDetected(data) {
   if (detectedList && detectedList.length > 0) {
     return detectedList.every(item => {
       const label = typeof item === 'string' ? item : (item.class || item.label || item.name || '');
-      return label.toLowerCase() === 'rat' || label.toLowerCase() === 'tikus';
+      const normalized = label.toLowerCase();
+      return normalized === 'rat' || normalized === 'tikus' || normalized === 'mouse';
     });
   }
   return true;
+}
+
+// ==================== DISPLAY SNAPSHOT (DEDUPLIKASI) ====================
+function showLatestSnapshot(url, captureId) {
+  if (!url) return;
+  // Hindari request gambar ganda saat TOPIC_CAMERA_STATUS & TOPIC_INFERENCE mengirim capture_id sama
+  if (captureId && captureId === lastDisplayedCaptureId) return;
+  lastDisplayedCaptureId = captureId || url;
+
+  cameraStream.src = url;
+  cameraStream.classList.remove('hidden');
+  cameraPlaceholder.style.display = 'none';
 }
 
 // ==================== MQTT ====================
 client.on('connect', () => {
   statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_10px_#10b981]';
   statusText.innerText = 'Connected';
-  client.subscribe(TOPIC_TELEMETRY);
-  client.subscribe(TOPIC_EVENT);
-  client.subscribe(TOPIC_ACTUATOR);
-  client.subscribe(TOPIC_CAMERA_STATUS);
-  client.subscribe(TOPIC_INFERENCE);
+  client.subscribe([
+    TOPIC_TELEMETRY,
+    TOPIC_EVENT,
+    TOPIC_ACTUATOR,
+    TOPIC_CAMERA_STATUS,
+    TOPIC_INFERENCE
+  ]);
   client.publish(TOPIC_CONTROL, JSON.stringify({ command: 'GET_STATUS' }));
+});
+
+client.on('offline', () => {
+  statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse';
+  statusText.innerText = 'Disconnected';
 });
 
 client.on('message', (topic, message) => {
   let data;
-  try { data = JSON.parse(message.toString()); } catch { return; }
+  try {
+    data = JSON.parse(message.toString());
+  } catch {
+    return;
+  }
 
   if (topic === TOPIC_TELEMETRY) {
     lastTelemetry = Date.now();
@@ -326,21 +402,25 @@ client.on('message', (topic, message) => {
       ldrDarkBadge.className = 'text-[10px] bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full font-bold';
     } else {
       ldrDarkBadge.innerText = 'TERANG';
-      ldrDarkBadge.className = 'text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full';
+      ldrDarkBadge.className = 'text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full';
     }
 
     if (data.rssi) statRssi.innerText = `${data.rssi} dBm`;
 
     const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    if (chart.data.labels.length >= 40) {
-      chart.data.labels.shift();
-      chart.data.datasets[0].data.shift();
-      chart.data.datasets[1].data.shift();
+    if (telemetryBuffer.labels.length >= MAX_CHART_POINTS) {
+      telemetryBuffer.labels.shift();
+      telemetryBuffer.distances.shift();
+      telemetryBuffer.lux.shift();
     }
-    chart.data.labels.push(t);
-    chart.data.datasets[0].data.push(isDistanceValid ? Number(data.distance.toFixed(1)) : null);
-    chart.data.datasets[1].data.push(typeof data.lux === 'number' ? Number(data.lux.toFixed(1)) : data.ldr_raw);
-    chart.update('none');
+    telemetryBuffer.labels.push(t);
+    telemetryBuffer.distances.push(isDistanceValid ? Number(data.distance.toFixed(1)) : null);
+    telemetryBuffer.lux.push(typeof data.lux === 'number' ? Number(data.lux.toFixed(1)) : data.ldr_raw);
+
+    // Render grafik hanya ketika tab Telemetri sedang terbuka
+    if (chart && !pageAnalytics.classList.contains('hidden')) {
+      chart.update('none');
+    }
 
     if (data.pir) {
       pirStatusBadge.innerText = 'MOTION';
@@ -361,11 +441,11 @@ client.on('message', (topic, message) => {
   if (topic === TOPIC_ACTUATOR) {
     if (data.buzzer) {
       actuatorBuzzerStatus.innerText = data.buzzer;
-      actuatorBuzzerStatus.className = data.buzzer === 'ON' ? 'font-bold text-rose-400 animate-pulse' : 'font-bold text-slate-400';
+      actuatorBuzzerStatus.className = data.buzzer === 'ON' ? 'font-bold text-rose-400 animate-pulse' : 'font-bold text-slate-300';
     }
     if (data.ir_led) {
       actuatorIrStatus.innerText = data.ir_led;
-      actuatorIrStatus.className = data.ir_led === 'ON' ? 'font-bold text-amber-400' : 'font-bold text-slate-400';
+      actuatorIrStatus.className = data.ir_led === 'ON' ? 'font-bold text-amber-400' : 'font-bold text-slate-300';
     }
     if (data.mode) {
       isAutoMode = data.mode === 'AUTO';
@@ -381,15 +461,16 @@ client.on('message', (topic, message) => {
   if (topic === TOPIC_CAMERA_STATUS) {
     lastCameraStatus = Date.now();
     if (data.status === 'uploaded' && data.img_url) {
-      cameraStream.src = data.img_url + '?t=' + Date.now();
-      cameraPlaceholder.style.display = 'none';
-      addPhoto(data.img_url, 'Auto Detection', data.capture_id);
+      showLatestSnapshot(data.img_url, data.capture_id);
+      const label = data.decision ? `YOLO: ${data.decision}` : 'Auto Detection';
+      addPhoto(data.img_url, label, data.capture_id);
     }
   }
 
   if (topic === TOPIC_INFERENCE) {
+    lastCameraStatus = Date.now();
     const d = data.decision;
-    const c = data.confidence;
+    const c = data.confidence || 0;
     if (d === 'RAT') {
       if (isOnlyRatDetected(data)) {
         todayDetections++;
@@ -400,15 +481,16 @@ client.on('message', (topic, message) => {
       playAlertSound();
     } else {
       yoloBadge.innerText = `🧠 ${d} (${Math.round(c * 100)}%)`;
+      yoloBadge.className = 'text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full font-bold';
     }
     if (data.image_url) {
-      cameraStream.src = data.image_url + '?t=' + Date.now();
-      cameraPlaceholder.style.display = 'none';
+      showLatestSnapshot(data.image_url, data.capture_id);
       addPhoto(data.image_url, `YOLO: ${d}`, data.capture_id);
     }
   }
 });
 
+// ==================== EVENT LOG ====================
 function addLog(event, detail, colorClass) {
   const now = new Date().toLocaleTimeString('id-ID');
   const empty = document.getElementById('no-history-msg');
@@ -416,21 +498,62 @@ function addLog(event, detail, colorClass) {
 
   const row = document.createElement('tr');
   row.className = 'hover:bg-slate-800/40 transition';
-  row.innerHTML = `
-    <td class="py-3 px-4 font-mono text-xs text-slate-400">${now}</td>
-    <td class="py-3 px-4 font-semibold ${colorClass}">${event}</td>
-    <td class="py-3 px-4 text-slate-300 text-xs">${detail}</td>
-    <td class="py-3 px-4"><span class="bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full text-[10px]">LOG</span></td>
-  `;
+
+  const tdTime = document.createElement('td');
+  tdTime.className = 'py-3 px-4 font-mono text-xs text-slate-400';
+  tdTime.textContent = now;
+
+  const tdEvent = document.createElement('td');
+  tdEvent.className = `py-3 px-4 font-semibold ${colorClass}`;
+  tdEvent.textContent = event;
+
+  const tdDetail = document.createElement('td');
+  tdDetail.className = 'py-3 px-4 text-slate-300 text-xs';
+  tdDetail.textContent = detail;
+
+  const tdType = document.createElement('td');
+  tdType.className = 'py-3 px-4';
+  tdType.innerHTML = '<span class="bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full text-[10px]">LOG</span>';
+
+  row.append(tdTime, tdEvent, tdDetail, tdType);
   historyTable.prepend(row);
+
+  while (historyTable.children.length > MAX_LOG_ROWS) {
+    historyTable.lastElementChild.remove();
+  }
+  applyHistoryFilter();
 }
 
-// Modal & Gallery controls
+function applyHistoryFilter() {
+  const query = searchHistory.value.trim().toLowerCase();
+  Array.from(historyTable.children).forEach(row => {
+    if (row.id === 'no-history-msg') return;
+    const text = row.textContent.toLowerCase();
+    row.style.display = !query || text.includes(query) ? '' : 'none';
+  });
+}
+
+searchHistory.addEventListener('input', applyHistoryFilter);
+
+// ==================== MODAL & GALLERY ====================
+function updateModalTransform() {
+  modalImg.style.transform = `translate(${translateX}px, ${translateY}px) scale(${currentScale})`;
+  zoomLevelText.innerText = `${Math.round(currentScale * 100)}%`;
+}
+
+function resetModalZoom() {
+  currentScale = 1;
+  translateX = 0;
+  translateY = 0;
+  updateModalTransform();
+}
+
 function openModal(url, title, time) {
   currentImgUrl = url;
   modalImg.src = url;
   modalTitle.innerText = title;
   modalTime.innerText = time;
+  resetModalZoom();
   photoModal.classList.remove('hidden');
   photoModal.classList.add('flex');
 }
@@ -440,7 +563,52 @@ modalCloseBtn.addEventListener('click', () => {
   photoModal.classList.remove('flex');
 });
 
+btnZoomIn.addEventListener('click', () => {
+  currentScale = Math.min(4, currentScale + 0.25);
+  updateModalTransform();
+});
+
+btnZoomOut.addEventListener('click', () => {
+  currentScale = Math.max(1, currentScale - 0.25);
+  if (currentScale === 1) {
+    translateX = 0;
+    translateY = 0;
+  }
+  updateModalTransform();
+});
+
+btnZoomReset.addEventListener('click', resetModalZoom);
+
+modalImgContainer.addEventListener('mousedown', (e) => {
+  if (currentScale <= 1) return;
+  isDragging = true;
+  startX = e.clientX - translateX;
+  startY = e.clientY - translateY;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  translateX = e.clientX - startX;
+  translateY = e.clientY - startY;
+  updateModalTransform();
+});
+
+window.addEventListener('mouseup', () => {
+  isDragging = false;
+});
+
+modalDownloadBtn.addEventListener('click', () => {
+  if (!currentImgUrl) return;
+  const link = document.createElement('a');
+  link.href = currentImgUrl;
+  link.download = currentImgUrl.split('/').pop() || 'snapshot.jpg';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+});
+
 function addPhoto(url, label, captureId) {
+  if (!url) return;
   if (captureId && photoCaptureIds.has(captureId)) return;
   if (captureId) photoCaptureIds.add(captureId);
 
@@ -449,22 +617,44 @@ function addPhoto(url, label, captureId) {
   if (empty) empty.remove();
 
   totalPhotos++;
-  tabPhotoCount.innerText = totalPhotos;
+  tabPhotoCount.textContent = String(totalPhotos);
 
   const card = document.createElement('div');
-  card.className = 'group relative bg-slate-900 rounded-xl overflow-hidden border border-slate-800 cursor-pointer transition hover:-translate-y-1';
-  card.innerHTML = `
-    <img src="${url}" alt="Snap" class="w-full h-36 object-cover" loading="lazy">
-    <div class="p-2 bg-slate-950/90 text-xs">
-      <span class="font-semibold text-emerald-400 text-[11px] block truncate">${label}</span>
-      <span class="text-[9px] text-slate-500 font-mono">${now}</span>
-    </div>
-  `;
+  card.className =
+    'group relative bg-slate-900 rounded-xl overflow-hidden ' +
+    'border border-slate-800 cursor-pointer transition hover:-translate-y-1';
+
+  const image = document.createElement('img');
+  image.src = url;
+  image.alt = label || 'Snapshot RatHush';
+  image.width = 320;
+  image.height = 180;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.className = 'w-full h-36 object-cover';
+
+  const caption = document.createElement('div');
+  caption.className = 'p-2 bg-slate-950/90 text-xs';
+
+  const title = document.createElement('span');
+  title.className =
+    'font-semibold text-emerald-400 text-[11px] block truncate';
+  title.textContent = label || 'Snapshot';
+
+  const timestamp = document.createElement('span');
+  timestamp.className = 'text-[9px] text-slate-400 font-mono';
+  timestamp.textContent = now;
+
+  caption.append(title, timestamp);
+  card.append(image, caption);
   card.addEventListener('click', () => openModal(url, label, now));
   photoGallery.prepend(card);
-}
 
-// Controls
+  while (photoGallery.children.length > MAX_GALLERY_ITEMS) {
+    photoGallery.lastElementChild.remove();
+  }
+}
+// ==================== CONTROLS ====================
 document.getElementById('btn-capture').addEventListener('click', () =>
   client.publish(TOPIC_CONTROL, JSON.stringify({ command: 'CAPTURE' }))
 );
@@ -491,28 +681,27 @@ btnMode.addEventListener('click', () => {
 });
 
 btnClearHistory.addEventListener('click', () => {
-  historyTable.innerHTML = '<tr id="no-history-msg"><td colspan="4" class="py-6 text-center text-slate-500 text-xs italic">Belum ada event.</td></tr>';
+  historyTable.innerHTML = '<tr id="no-history-msg"><td colspan="4" class="py-6 text-center text-slate-400 text-xs italic">Belum ada event.</td></tr>';
 });
+
 btnClearGallery.addEventListener('click', () => {
   totalPhotos = 0;
+  photoCaptureIds.clear();
   tabPhotoCount.innerText = '0';
-  photoGallery.innerHTML = '<div id="no-photo-msg" class="col-span-full py-16 text-center text-slate-500 text-xs italic border border-dashed border-slate-800 rounded-xl">Belum ada foto.</div>';
+  photoGallery.innerHTML = '<div id="no-photo-msg" class="col-span-full py-16 text-center text-slate-400 text-xs italic border border-dashed border-slate-800 rounded-xl">Belum ada foto.</div>';
 });
 
 // ==================== BROWSER METRICS HEARTBEAT ====================
 setInterval(() => {
-  if (!client || !client.connected) return;
-  const t0 = performance.now();
+  if (!client || !client.connected || document.hidden) return;
   const activeTab = !pageGallery.classList.contains('hidden')
     ? 'Gallery'
     : (!pageAnalytics.classList.contains('hidden') ? 'Telemetry' : 'Dashboard');
-  const rttMs = Math.round(performance.now() - t0);
 
   client.publish(TOPIC_BROWSER_METRICS, JSON.stringify({
     host: window.location.host,
     protocol: window.location.protocol.replace(':', '').toUpperCase(),
     tab: activeTab,
-    rtt_ms: rttMs,
     ts: Date.now()
   }));
-}, 5000);
+}, 10000);

@@ -26,6 +26,13 @@ edge/certs/*
 !edge/certs/README.txt
 !edge/certs/.gitkeep
 
+# Local test and benchmark artifacts
+optimized/
+script-test/
+data-pengujian*/
+artifact/
+artifacts/
+
 # Editor and operating-system files
 .DS_Store
 Thumbs.db
