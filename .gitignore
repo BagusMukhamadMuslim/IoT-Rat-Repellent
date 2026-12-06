@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+ENV/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Runtime data, logs, and generated model output
+*.log
+edge/images/*
+!edge/images/.gitkeep
+edge/runs/
+edge/*.pt
+edge/models/*.pt
+!edge/models/README.txt
+!edge/models/.gitkeep
+edge/certs/*
+!edge/certs/README.txt
+!edge/certs/.gitkeep
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Arduino build output
+firmware/**/build/
+firmware/**/Debug/
+firmware/**/Release/

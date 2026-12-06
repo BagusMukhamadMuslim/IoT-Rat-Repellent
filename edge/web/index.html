@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RatHush - Smart Rodent Repellent</title>
+  <script src="tailwind-browser.js"></script>
+  <script src="mqtt.min.js"></script>
+  <script src="chart.umd.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
+<div class="max-w-6xl mx-auto space-y-6">
+
+  <!-- HEADER -->
+  <header class="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-4 gap-4">
+    <div>
+      <h1 class="text-2xl md:text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-200">RatHush</h1>
+      <p class="text-slate-400 text-xs font-medium">Smart Rodent Repellent + YOLO</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <button id="btn-sound-toggle" class="bg-slate-900 hover:bg-slate-800 text-slate-300 px-3 py-1.5 rounded-xl border border-slate-800 text-xs font-semibold flex items-center gap-1.5 transition">
+        <span id="sound-icon">🔊</span>
+        <span id="sound-status-text">Audio: ON</span>
+      </button>
+      <nav class="flex bg-slate-900 p-1 rounded-xl border border-slate-800">
+        <button id="tab-dashboard-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition">📊 Dashboard</button>
+        <button id="tab-gallery-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">🖼️ Galeri (<span id="tab-photo-count">0</span>)</button>
+        <button id="tab-analytics-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition">📈 Telemetri</button>
+      </nav>
+      <div class="flex items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-full border border-slate-800">
+        <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+        <span id="status-text" class="text-xs font-semibold text-slate-400">Disconnected</span>
+      </div>
+      <div class="flex items-center gap-3 bg-slate-900 px-3 py-1.5 rounded-full border border-slate-800 text-[10px]">
+        <span class="flex items-center gap-1">
+          <span id="devkit-dot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="text-slate-400">DevKit</span>
+        </span>
+        <span class="flex items-center gap-1">
+          <span id="cam-dot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="text-slate-400">Camera</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- STATS -->
+  <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 flex items-center gap-3">
+      <div class="p-2.5 bg-emerald-500/10 text-emerald-400 rounded-lg text-lg">⚡</div>
+      <div><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Uptime</p><p id="stat-uptime" class="text-xs font-bold font-mono">00h 00m 00s</p></div>
+    </div>
+    <div class="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 flex items-center gap-3">
+      <div class="p-2.5 bg-indigo-500/10 text-indigo-400 rounded-lg text-lg">📶</div>
+      <div><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Wi-Fi RSSI</p><p id="stat-rssi" class="text-xs font-bold font-mono">-- dBm</p></div>
+    </div>
+    <div class="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 flex items-center gap-3">
+      <div class="p-2.5 bg-rose-500/10 text-rose-400 rounded-lg text-lg">🐀</div>
+      <div><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Deteksi</p><p id="stat-today-count" class="text-xs font-bold font-mono text-rose-400">0</p></div>
+    </div>
+    <div class="bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80 flex items-center gap-3">
+      <div class="p-2.5 bg-amber-500/10 text-amber-400 rounded-lg text-lg">⚙️</div>
+      <div><p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Mode</p><p id="stat-active-mode" class="text-xs font-bold font-mono text-amber-300">AUTO</p></div>
+    </div>
+  </section>
+
+  <!-- TAB: DASHBOARD -->
+  <main id="page-dashboard" class="space-y-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Camera -->
+      <div class="lg:col-span-2 bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3 flex justify-between">
+          <span>📷 Last Snapshot</span>
+          <span id="yolo-badge" class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full font-bold">--</span>
+        </h2>
+        <div class="relative bg-slate-950 rounded-xl overflow-hidden aspect-video flex items-center justify-center border border-slate-800/80">
+          <img id="camera-stream" src="/video_feed" class="w-full h-full object-cover" alt="Live Stream">
+          <div id="camera-placeholder" class="absolute inset-0 flex items-center justify-center text-slate-600 text-xs">Menghubungkan stream...</div>
+        </div>
+          <!-- Tombol kontrol diperbarui tanpa tombol Flash -->
+          <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <button id="btn-capture" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 px-3 rounded-xl transition text-xs">📸 Capture</button>
+            <button id="btn-buzzer" class="bg-rose-600 hover:bg-rose-500 text-white font-semibold py-2 px-3 rounded-xl transition text-xs">🔔 Buzzer</button>
+            <button id="btn-ir-led" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 px-3 rounded-xl transition text-xs">💡 IR: AUTO</button>
+            <button id="btn-mode" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 px-3 rounded-xl transition text-xs">⚙️ AUTO</button>
+          </div>
+      </div>
+
+      <!-- Sensors -->
+      <div class="space-y-4">
+        <div id="card-pir" class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800 transition">
+          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">PIR Motion</p>
+          <div class="flex justify-between items-center mt-2">
+            <span id="pir-status-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">STANDBY</span>
+            <span class="text-2xl">🏃</span>
+          </div>
+        </div>
+        <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Ultrasonic</p>
+          <div class="flex justify-between items-center mt-2">
+            <span id="distance-val" class="text-2xl font-black text-emerald-400 font-mono">-- cm</span>
+            <span class="text-2xl">📏</span>
+          </div>
+        </div>
+        <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">LDR (Cahaya)</p>
+          <div class="flex justify-between items-center mt-2">
+            <span id="ldr-val" class="text-2xl font-black text-amber-400 font-mono">-- lux</span>
+            <span id="ldr-dark-badge" class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full">--</span>
+          </div>
+        </div>
+        <div class="bg-slate-900/50 p-4 rounded-2xl border border-slate-800">
+          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Actuator</p>
+          <div class="grid grid-cols-2 gap-2 mt-2 text-xs">
+            <div class="bg-slate-950 p-2 rounded-xl border border-slate-800/80 flex justify-between"><span class="text-slate-400">Buzzer:</span><span id="actuator-buzzer-status" class="font-bold text-slate-400">OFF</span></div>
+            <div class="bg-slate-950 p-2 rounded-xl border border-slate-800/80 flex justify-between"><span class="text-slate-400">IR LED:</span><span id="actuator-ir-status" class="font-bold text-slate-400">OFF</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Threshold Configuration -->
+    <div class="bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-slate-800">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300">🎛️ Pengaturan Threshold</h2>
+        <span class="text-[11px] text-slate-400 font-mono">
+          Aktif: <span id="active-distance-threshold" class="text-emerald-400 font-semibold">50 cm</span> | <span id="active-lux-threshold" class="text-amber-400 font-semibold">80 lux</span>
+        </span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+        <div>
+          <label for="input-distance-threshold" class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">Threshold Ultrasonik</label>
+          <div class="flex items-center gap-2">
+            <input id="input-distance-threshold" type="number" step="1" min="2" max="400" value="50" class="w-full bg-slate-950 border border-slate-800 text-xs px-3 py-2 rounded-xl text-slate-200 font-mono focus:outline-none focus:border-emerald-500">
+            <select id="select-distance-unit" class="bg-slate-950 border border-slate-800 text-xs px-3 py-2 rounded-xl text-slate-200 font-semibold focus:outline-none focus:border-emerald-500">
+              <option value="cm">CM</option>
+              <option value="m">M</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="input-lux-threshold" class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">Threshold Cahaya (Lux)</label>
+          <div class="flex items-center gap-2">
+            <input id="input-lux-threshold" type="number" step="1" min="0" max="10000" value="80" class="w-full bg-slate-950 border border-slate-800 text-xs px-3 py-2 rounded-xl text-slate-200 font-mono focus:outline-none focus:border-amber-500">
+            <span class="bg-slate-950 border border-slate-800 text-xs px-3 py-2 rounded-xl text-amber-400 font-semibold select-none">lux</span>
+          </div>
+        </div>
+        <div>
+          <button id="btn-save-threshold" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 px-4 rounded-xl transition text-xs">💾 Simpan Threshold</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-slate-800">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300">📋 Event Log</h2>
+        <div class="flex items-center gap-2">
+          <input id="search-history" type="text" placeholder="🔍 Cari event..." class="bg-slate-950 border border-slate-800 text-xs px-3 py-1.5 rounded-xl text-slate-200 focus:outline-none focus:border-emerald-500 w-48">
+          <button id="btn-clear-history" class="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs px-3 py-1.5 rounded-xl border border-rose-800/60">🗑️</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto max-h-64 overflow-y-auto border border-slate-800/80 rounded-xl">
+        <table class="w-full text-left text-sm text-slate-300">
+          <thead class="text-[10px] uppercase tracking-wider bg-slate-950/90 text-slate-400 border-b border-slate-800 sticky top-0">
+            <tr><th class="py-3 px-4">Waktu</th><th class="py-3 px-4">Event</th><th class="py-3 px-4">Detail</th><th class="py-3 px-4">Type</th></tr>
+          </thead>
+          <tbody id="history-table-body" class="divide-y divide-slate-800/60">
+            <tr id="no-history-msg"><td colspan="4" class="py-6 text-center text-slate-500 text-xs italic">Belum ada event.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- TAB: GALLERY -->
+  <main id="page-gallery" class="hidden space-y-6">
+    <div class="bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-slate-800">
+      <div class="flex justify-between items-center mb-6">
+        <div><h2 class="text-lg font-bold text-slate-200">🖼️ Galeri</h2><p class="text-xs text-slate-400">Arsip foto + hasil YOLO</p></div>
+        <button id="btn-clear-gallery" class="bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs px-3 py-1.5 rounded-xl border border-rose-800/60">🗑️ Hapus</button>
+      </div>
+      <div id="photo-gallery" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+        <div id="no-photo-msg" class="col-span-full py-16 text-center text-slate-500 text-xs italic border border-dashed border-slate-800 rounded-xl">Belum ada foto.</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- TAB: ANALYTICS -->
+  <main id="page-analytics" class="hidden space-y-6">
+    <div class="bg-slate-900/50 p-4 md:p-6 rounded-2xl border border-slate-800">
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+        <div>
+          <h2 class="text-lg font-bold text-slate-200 mb-1">📈 Telemetri Real-Time</h2>
+          <p class="text-xs text-slate-400">Sumbu Kiri: Jarak Ultrasonik (cm) • Sumbu Kanan: Intensitas Cahaya (lux)</p>
+        </div>
+        <button id="btn-clear-chart" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs px-3 py-1.5 rounded-xl border border-slate-700 transition">🗑️ Reset Grafik</button>
+      </div>
+      <div class="h-80"><canvas id="telemetryChart"></canvas></div>
+    </div>
+  </main>
+</div>
+
+<!-- MODAL -->
+<div id="photo-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+  <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full p-4 flex flex-col space-y-4 shadow-2xl">
+    <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+      <span id="modal-title" class="text-xs font-bold uppercase tracking-wider text-emerald-400">Preview</span>
+      <div class="flex items-center gap-2 bg-slate-950 px-3 py-1 rounded-xl border border-slate-800">
+        <button id="btn-zoom-out" class="text-slate-300 hover:text-white font-bold text-sm">-</button>
+        <span id="zoom-level" class="text-xs font-mono text-slate-400">100%</span>
+        <button id="btn-zoom-in" class="text-slate-300 hover:text-white font-bold text-sm">+</button>
+        <button id="btn-zoom-reset" class="text-[10px] text-emerald-400 hover:underline ml-1">Reset</button>
+      </div>
+      <button id="modal-close-btn" class="text-slate-400 hover:text-white text-lg font-bold">✕</button>
+    </div>
+    <div class="relative flex items-center justify-center bg-slate-950 rounded-xl overflow-hidden h-[60vh] cursor-grab select-none border border-slate-800/80" id="modal-img-container">
+      <img id="modal-img" src="" class="max-h-full max-w-full object-contain transition-transform duration-100 origin-center" alt="Preview">
+    </div>
+    <div class="flex justify-between items-center text-xs text-slate-400">
+      <span id="modal-time">--</span>
+      <button id="modal-download-btn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-1.5 rounded-xl transition">📥 Download</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
