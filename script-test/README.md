@@ -5,7 +5,7 @@ Panduan ini menjalankan k6 dari terminal dan Lighthouse melalui Chrome DevTools.
 ## Persiapan
 
 1. Pastikan broker MQTT aktif dan konfigurasi `MQTT_HOST`, `MQTT_PORT`, `MQTT_USER`, serta `MQTT_PASSWORD` tersedia pada terminal yang menjalankan Edge Server.
-2. Jalankan Edge Server mengikuti [README proyek](../../README.md), lalu pastikan `http://127.0.0.1:5000/health` mengembalikan status `ok`.
+2. Jalankan Edge Server mengikuti [README proyek](../README.md), lalu pastikan `http://127.0.0.1:5000/health` mengembalikan status `ok`.
 3. Instal k6 dan pastikan perintah `k6` tersedia di `PATH`.
 4. Di terminal pengujian, aktifkan virtual environment Python proyek. `k6-run.sh` menjalankan `monitor.py` sebagai bagian dari uji, sehingga dependensi Python proyek harus tersedia.
 
@@ -16,12 +16,11 @@ Jangan menuliskan password MQTT di skrip atau dokumen. Atur kredensial secara lo
 Dari root repository:
 
 ```bash
-cd edge
-source .venv/bin/activate
+source edge/.venv/bin/activate
 
 ./script-test/k6-run.sh \
   http://127.0.0.1:5000 \
-  "$PWD/artifacts/optimasi/k6" \
+  "$PWD/edge/artifacts/optimasi/k6" \
   "$PWD/script-test/sample.jpg" \
   0.4 \
   load
@@ -29,12 +28,12 @@ source .venv/bin/activate
 
 Argumen skrip berurutan: URL Edge Server, direktori output sementara, gambar sampel, laju upload, dan profil. Profil bawaan `load` menjalankan pemeriksaan halaman/health serta upload gambar selama sekitar dua menit. Skrip selalu menjalankan smoke test terlebih dahulu; profil `smoke` dapat dipilih sebagai profil utama argumen terakhir.
 
-Hasil lengkap seperti log monitor dan penggunaan sistem disimpan di `edge/artifacts/optimasi/k6/` (folder ini diabaikan Git). Untuk menyimpan ringkasan load test yang akan dibandingkan:
+Hasil lengkap seperti log monitor dan penggunaan sistem disimpan di `edge/artifacts/optimasi/k6/` (folder ini diabaikan Git). Untuk menyimpan ringkasan load test yang akan dibandingkan, jalankan perintah berikut dari root repository:
 
 ```bash
-mkdir -p "../data-pengujian/optimized stat"
-cp "artifacts/optimasi/k6/k6-summary.json" \
-  "../data-pengujian/optimized stat/k6-summary.json"
+mkdir -p "data-pengujian/optimized stat"
+cp "edge/artifacts/optimasi/k6/k6-summary.json" \
+  "data-pengujian/optimized stat/k6-summary.json"
 ```
 
 Untuk baseline, gunakan nama output yang berbeda dan salin ringkasannya ke `data-pengujian/initial stat/k6-summary.json`. Jangan menjalankan beban uji pada layanan produksi.

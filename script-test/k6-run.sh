@@ -2,7 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-EDGE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+EDGE_DIR="$PROJECT_DIR/edge"
 
 BASE_URL="${1:-http://127.0.0.1:5000}"
 OUT_DIR="${2:-$EDGE_DIR/artifacts/baseline/k6}"
